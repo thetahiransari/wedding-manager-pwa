@@ -8,11 +8,12 @@ import {
   Printer,
   Search,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CARD_STATUSES, GUEST_CATEGORIES } from '../config/constants';
-import { buildWhatsAppLink, exportToCsv, isYes } from '../lib/logic';
+import { buildWhatsAppLink, exportToCsv, isYes, parseCsvText } from '../lib/logic';
 import { EmptyState, StatusBadge } from '../components/ui/Badges';
 import Modal from '../components/ui/Modal';
 import ConfirmModal from '../components/ui/ConfirmModal';
@@ -20,15 +21,42 @@ import PrintHeader from '../components/ui/PrintHeader';
 import UnifiedGuestForm from '../components/guests/UnifiedGuestForm';
 
 export default function GuestsPage() {
-  const { user, data, config, canEdit, addRow, updateRow, deleteRow } = useApp();
+  const { user, data, config, canEdit, addRow, updateRow, deleteRow, bulkImportGuests, notify } = useApp();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [eventFilter, setEventFilter] = useState('All');
   const [cardFilter, setCardFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importRows, setImportRows] = useState([]);
+  const [skipDupes, setSkipDupes] = useState(true);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  const handleCsvFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseCsvText(String(reader.result || ''));
+      setImportRows(parsed);
+      if (parsed.length === 0) notify('No valid rows found in CSV.', 'warning');
+    };
+    reader.readAsText(file);
+  };
+
+  const confirmBulkImport = async () => {
+    if (!importRows.length) return;
+    setBusy(true);
+    try {
+      await bulkImportGuests(importRows, skipDupes);
+      setImportOpen(false);
+      setImportRows([]);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const allowSeatControls = user?.Role === 'Admin' || user?.Role === 'Baraat_Coordinator';
   const showWhatsApp = user?.Role !== 'Catering_Lead' && user?.Role !== 'View_Only';
@@ -149,17 +177,30 @@ export default function GuestsPage() {
             Print Reception Count
           </button>
           {canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-burgundy-700 text-white hover:bg-burgundy-800 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              Add Guest
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportRows([]);
+                  setImportOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-sand-200 text-stone-700 hover:bg-sand-100"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Import CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-burgundy-700 text-white hover:bg-burgundy-800 shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Add Guest
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -465,6 +506,77 @@ export default function GuestsPage() {
             setEditing(null);
           }}
         />
+      </Modal>
+
+      <Modal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Bulk Import Guests (CSV)"
+        subtitle="Strict adults-only counts — auto-assigns Baraat Innova seats."
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-2xl bg-sand-50 border border-sand-200 text-xs space-y-2">
+            <p className="text-stone-600">
+              Columns supported: <code>Name, Phone, Category, Invite_Type, Manual_Count, Baraat_Going, Baraat_Count, Walima_RSVP, Walima_Count, Card_Channel, Sent_By</code>
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                exportToCsv(
+                  'guest-import-template.csv',
+                  ['Name', 'Phone', 'Category', 'Invite_Type', 'Manual_Count', 'Baraat_Going', 'Baraat_Count', 'Walima_RSVP', 'Walima_Count', 'Card_Channel', 'Sent_By'],
+                  [{ Name: 'Sample Family', Phone: '9000000000', Category: 'Family', Invite_Type: 'With_Family', Manual_Count: '', Baraat_Going: 'YES', Baraat_Count: 4, Walima_RSVP: 'YES', Walima_Count: 6, Card_Channel: 'WhatsApp', Sent_By: user?.Name || '' }]
+                )
+              }
+              className="inline-flex items-center gap-1 text-burgundy-700 font-bold hover:underline"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download Sample CSV Template
+            </button>
+          </div>
+
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={handleCsvFile}
+            className="block w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-burgundy-700 file:text-white file:font-semibold"
+          />
+
+          <label className="flex items-center gap-2 text-xs text-stone-700">
+            <input
+              type="checkbox"
+              checked={skipDupes}
+              onChange={(e) => setSkipDupes(e.target.checked)}
+              className="w-4 h-4 accent-burgundy-700"
+            />
+            Skip duplicate phone numbers automatically
+          </label>
+
+          {importRows.length > 0 && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+              Ready to import <strong>{importRows.length}</strong> guest group(s).
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-sand-200">
+            <button
+              type="button"
+              onClick={() => setImportOpen(false)}
+              className="px-4 py-2 rounded-xl text-sm border border-sand-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!importRows.length || busy}
+              onClick={confirmBulkImport}
+              className="px-4 py-2 rounded-xl text-sm font-semibold bg-burgundy-700 text-white disabled:opacity-50"
+            >
+              {busy ? 'Importing…' : `Import ${importRows.length || ''} Guests`}
+            </button>
+          </div>
+        </div>
       </Modal>
 
       <ConfirmModal

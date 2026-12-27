@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Local dev database & uploaded media (never commit user data)
+server/data/
+
 # Build output
 dist/
 *.zip

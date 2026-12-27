@@ -51,18 +51,80 @@ export function buildWhatsAppLink(guest, config) {
   const contactLine = [config.emergencyPhone, config.secondaryPhone].filter(Boolean).join(' / ');
 
   const message =
-    `Assalamu Alaikum ${guest.Name},\n\n` +
-    `${config.hostsName ? `${config.hostsName} cordially invite` : 'You are cordially invited'} you to the celebration of *${config.coupleNames}*!\n` +
-    (config.islamicDate ? `(${config.islamicDate})\n` : '') +
-    `Invite reserved for: ${adultLabel}\n\n` +
-    baraatLine +
-    walimaLine +
-    cardLine +
-    mapLine +
-    (contactLine ? `\nContact: ${contactLine}\n` : '\n') +
-    `We look forward to welcoming you!\n— ${config.eventTitle}`;
+    config.whatsappTemplate && config.whatsappTemplate.trim()
+      ? config.whatsappTemplate
+          .replace(/\{name\}/g, guest.Name || '')
+          .replace(/\{couple\}/g, config.coupleNames || '')
+          .replace(/\{hosts\}/g, config.hostsName ? `${config.hostsName} — ` : '')
+          .replace(/\{islamicDate\}/g, config.islamicDate ? `(${config.islamicDate})\n` : '')
+          .replace(/\{adults\}/g, adultLabel)
+          .replace(/\{baraat\}/g, baraatLine)
+          .replace(/\{walima\}/g, walimaLine)
+          .replace(/\{vehicle\}/g, guest.Assigned_Vehicle || '')
+          .replace(/\{cardUrl\}/g, cardLine)
+          .replace(/\{mapLink\}/g, mapLine)
+          .replace(/\{contacts\}/g, contactLine ? `\nContact: ${contactLine}\n` : '\n')
+          .replace(/\{eventTitle\}/g, config.eventTitle || '')
+      : `Assalamu Alaikum ${guest.Name},\n\n` +
+        `${config.hostsName ? `${config.hostsName} cordially invite` : 'You are cordially invited'} you to the celebration of *${config.coupleNames}*!\n` +
+        (config.islamicDate ? `(${config.islamicDate})\n` : '') +
+        `Invite reserved for: ${adultLabel}\n\n` +
+        baraatLine +
+        walimaLine +
+        cardLine +
+        mapLine +
+        (contactLine ? `\nContact: ${contactLine}\n` : '\n') +
+        `We look forward to welcoming you!\n— ${config.eventTitle}`;
 
   return `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
+}
+
+export function parseCsvText(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && next === '\n') i++;
+      row.push(cell.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length || row.length) {
+    row.push(cell.trim());
+    if (row.some((c) => c !== '')) rows.push(row);
+  }
+  if (rows.length < 2) return [];
+  const headers = rows[0].map((h) => h.trim());
+  return rows.slice(1).map((vals) => {
+    const obj = {};
+    headers.forEach((h, idx) => {
+      obj[h] = vals[idx] ?? '';
+    });
+    return obj;
+  });
 }
 
 export function isYes(val) {

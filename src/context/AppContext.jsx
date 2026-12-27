@@ -3,20 +3,25 @@ import { DEFAULT_WEDDING_CONFIG, ROLE_META } from '../config/constants';
 import {
   apiAddRow,
   apiAutoAllocate,
+  apiBootstrap,
+  apiBulkImportGuests,
+  apiBulkUpdateCardStatus,
+  apiClearDoneTasks,
   apiDeleteRow,
-  apiGetAll,
   apiGetPublicConfig,
   apiLogin,
+  apiRecordVendorPayment,
   apiSaveAttendance,
   apiSaveConfig,
   apiUpdateRow,
-  apiUploadPhoto,
-  getAppsScriptUrl,
-  isLiveMode,
+  apiUploadPhotos,
+  clearToken,
+  getApiBase,
+  getToken,
+  saveToken,
+  subscribeLiveEvents,
 } from '../lib/api';
 import { canUserEdit, generateId, getAllowedSections } from '../lib/logic';
-
-const SESSION_KEY = 'wm_auth_session_v2';
 
 const OPEN_USER = {
   User_ID: 'OPEN',
@@ -40,23 +45,17 @@ const EMPTY_DATA = {
 const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
-  const [auth, setAuth] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
   const [user, setUser] = useState(OPEN_USER);
+  const [authToken, setAuthToken] = useState(getToken());
   const [data, setData] = useState(EMPTY_DATA);
   const [config, setConfig] = useState(DEFAULT_WEDDING_CONFIG);
   const [attendance, setAttendance] = useState({});
+  const [cloudMeta, setCloudMeta] = useState({ storageMode: 'local', mediaMode: 'local', requireLogin: false });
+  const [sseConnected, setSseConnected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState([]);
-  const [live, setLive] = useState(isLiveMode());
 
   const notify = useCallback((message, type = 'success') => {
     const id = generateId('T');
@@ -70,63 +69,64 @@ export function AppProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const applyBootstrap = useCallback((res) => {
+    if (res.user) setUser(res.user);
+    if (res.data) setData({ ...EMPTY_DATA, ...res.data });
+    if (res.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
+    if (res.attendance) setAttendance(res.attendance);
+    if (res.meta) setCloudMeta(res.meta);
+  }, []);
+
   const refreshData = useCallback(
     async (silent = false) => {
-      if (!isLiveMode()) return;
       if (!silent) setSyncing(true);
       try {
-        const res = await apiGetAll(auth);
-        setUser(res.user || OPEN_USER);
-        setData({ ...EMPTY_DATA, ...(res.data || {}) });
-        if (res.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
-        if (res.attendance) setAttendance(res.attendance);
-        setLive(true);
+        const res = await apiBootstrap();
+        applyBootstrap(res);
       } catch (err) {
-        if (!silent) notify(err.message || 'Failed to sync with Google Sheets.', 'error');
-        if (err.message && /unauthorized|session/i.test(err.message)) {
-          setAuth(null);
+        if (err.status === 401) {
+          clearToken();
+          setAuthToken('');
           setUser(null);
-          localStorage.removeItem(SESSION_KEY);
-          sessionStorage.removeItem(SESSION_KEY);
+          try {
+            const pub = await apiGetPublicConfig();
+            if (pub.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...pub.config });
+            if (pub.meta) setCloudMeta(pub.meta);
+          } catch {
+            // ignore
+          }
+        } else if (!silent) {
+          notify(err.message || 'Could not reach Cloud Run API.', 'error');
         }
       } finally {
         if (!silent) setSyncing(false);
       }
     },
-    [auth, notify]
+    [applyBootstrap, notify]
   );
 
-  // Open dashboard directly (login is optional unless REQUIRE_LOGIN = true on backend)
+  // Initial load from Google Cloud Run backend
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        if (!isLiveMode()) {
-          setLive(false);
-          setUser(OPEN_USER);
-          return;
-        }
-        const res = await apiGetAll(auth);
-        if (!active) return;
-        setUser(res.user || OPEN_USER);
-        setData({ ...EMPTY_DATA, ...(res.data || {}) });
-        if (res.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
-        if (res.attendance) setAttendance(res.attendance);
-        setLive(true);
+        const res = await apiBootstrap();
+        if (active) applyBootstrap(res);
       } catch (err) {
         if (!active) return;
-        setAuth(null);
-        localStorage.removeItem(SESSION_KEY);
-        sessionStorage.removeItem(SESSION_KEY);
-        if (err.message && /unauthorized|session/i.test(err.message)) {
-          // Backend has REQUIRE_LOGIN = true -> fall back to Login screen
+        if (err.status === 401) {
+          clearToken();
+          setAuthToken('');
           setUser(null);
           try {
             const pub = await apiGetPublicConfig();
             if (active && pub.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...pub.config });
-          } catch (_) {}
+            if (active && pub.meta) setCloudMeta(pub.meta);
+          } catch {
+            // ignore
+          }
         } else {
-          // Keep dashboard open cleanly even if sheet URL unreachable
+          notify('Backend offline — start server with npm start.', 'warning');
           setUser(OPEN_USER);
         }
       } finally {
@@ -138,23 +138,26 @@ export function AppProvider({ children }) {
     };
   }, []);
 
+  // Real-time Server-Sent Events subscription for instant multi-device sync
+  useEffect(() => {
+    if (initializing) return undefined;
+    const unsubscribe = subscribeLiveEvents(
+      () => {
+        refreshData(true);
+      },
+      (connected) => setSseConnected(connected)
+    );
+    return unsubscribe;
+  }, [initializing, refreshData]);
+
   const login = useCallback(
     async (phone, pin, remember = true) => {
       setLoading(true);
       try {
         const res = await apiLogin(phone, pin);
-        const sessionObj = { phone: res.user.Phone, pin: String(pin).trim() };
-        setAuth(sessionObj);
-        setUser(res.user);
-        setData({ ...EMPTY_DATA, ...(res.data || {}) });
-        if (res.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
-        if (res.attendance) setAttendance(res.attendance);
-        setLive(true);
-        if (remember) {
-          localStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
-        } else {
-          sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
-        }
+        saveToken(res.token, remember);
+        setAuthToken(res.token);
+        applyBootstrap(res);
         notify(`Welcome, ${res.user.Name}!`);
         return true;
       } catch (err) {
@@ -164,24 +167,30 @@ export function AppProvider({ children }) {
         setLoading(false);
       }
     },
-    [notify]
+    [applyBootstrap, notify]
   );
 
   const logout = useCallback(() => {
-    setAuth(null);
-    setUser(OPEN_USER);
-    localStorage.removeItem(SESSION_KEY);
-    sessionStorage.removeItem(SESSION_KEY);
-    notify('Switched back to Open Access mode.', 'info');
-  }, [notify]);
+    clearToken();
+    setAuthToken('');
+    if (cloudMeta.requireLogin) {
+      setUser(null);
+      setData(EMPTY_DATA);
+      notify('Signed out.', 'info');
+    } else {
+      setUser(OPEN_USER);
+      refreshData(true);
+      notify('Switched back to Open Access mode.', 'info');
+    }
+  }, [cloudMeta.requireLogin, notify, refreshData]);
 
   const addRow = useCallback(
     async (sheet, row, successMsg) => {
       setSyncing(true);
       try {
-        const res = await apiAddRow(auth, sheet, row);
+        const res = await apiAddRow(sheet, row);
         if (res.data) setData({ ...EMPTY_DATA, ...res.data });
-        notify(successMsg || 'Saved to Google Sheet.');
+        notify(successMsg || 'Saved to Google Cloud.');
         return res;
       } catch (err) {
         notify(err.message || 'Could not add record.', 'error');
@@ -190,16 +199,16 @@ export function AppProvider({ children }) {
         setSyncing(false);
       }
     },
-    [auth, notify]
+    [notify]
   );
 
   const updateRow = useCallback(
     async (sheet, id, row, successMsg) => {
       setSyncing(true);
       try {
-        const res = await apiUpdateRow(auth, sheet, id, row);
+        const res = await apiUpdateRow(sheet, id, row);
         if (res.data) setData({ ...EMPTY_DATA, ...res.data });
-        if (successMsg !== null) notify(successMsg || 'Updated in Google Sheet.');
+        if (successMsg !== null) notify(successMsg || 'Updated & synced live.');
         return res;
       } catch (err) {
         notify(err.message || 'Could not update record.', 'error');
@@ -208,16 +217,16 @@ export function AppProvider({ children }) {
         setSyncing(false);
       }
     },
-    [auth, notify]
+    [notify]
   );
 
   const deleteRow = useCallback(
     async (sheet, id, successMsg) => {
       setSyncing(true);
       try {
-        const res = await apiDeleteRow(auth, sheet, id);
+        const res = await apiDeleteRow(sheet, id);
         if (res.data) setData({ ...EMPTY_DATA, ...res.data });
-        notify(successMsg || 'Deleted from Google Sheet.', 'info');
+        notify(successMsg || 'Deleted.', 'info');
         return res;
       } catch (err) {
         notify(err.message || 'Could not delete record.', 'error');
@@ -226,14 +235,52 @@ export function AppProvider({ children }) {
         setSyncing(false);
       }
     },
-    [auth, notify]
+    [notify]
+  );
+
+  const bulkImportGuests = useCallback(
+    async (guests, skipDuplicates = true) => {
+      setSyncing(true);
+      try {
+        const res = await apiBulkImportGuests(guests, skipDuplicates);
+        if (res.data) setData({ ...EMPTY_DATA, ...res.data });
+        notify(
+          `Imported ${res.imported} guests${res.skippedDuplicates ? ` (${res.skippedDuplicates} duplicates skipped)` : ''}!`
+        );
+        return res;
+      } catch (err) {
+        notify(err.message || 'CSV import failed.', 'error');
+        throw err;
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [notify]
+  );
+
+  const bulkUpdateCardStatus = useCallback(
+    async (guestIds, status) => {
+      setSyncing(true);
+      try {
+        const res = await apiBulkUpdateCardStatus(guestIds, status);
+        if (res.data) setData({ ...EMPTY_DATA, ...res.data });
+        notify(`Marked ${res.updatedCount} cards as ${status}.`);
+        return res;
+      } catch (err) {
+        notify(err.message || 'Bulk update failed.', 'error');
+        throw err;
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [notify]
   );
 
   const runAutoAllocate = useCallback(
     async (rebalanceAuto = false) => {
       setSyncing(true);
       try {
-        const res = await apiAutoAllocate(auth, rebalanceAuto);
+        const res = await apiAutoAllocate(rebalanceAuto);
         if (res.data) setData({ ...EMPTY_DATA, ...res.data });
         const stats = res.stats || { assigned: 0, unassigned: 0 };
         notify(
@@ -248,21 +295,25 @@ export function AppProvider({ children }) {
         setSyncing(false);
       }
     },
-    [auth, notify]
+    [notify]
   );
 
-  const uploadPhoto = useCallback(
-    async (payload) => {
+  const uploadPhotos = useCallback(
+    async (files, meta) => {
       setSyncing(true);
       try {
-        const res = await apiUploadPhoto(auth, payload);
-        if (res.photo) {
+        const res = await apiUploadPhotos(files, meta);
+        if (res.photos?.length) {
           setData((prev) => ({
             ...prev,
-            Photos_Log: [res.photo, ...(prev.Photos_Log || [])],
+            Photos_Log: [...res.photos, ...(prev.Photos_Log || [])],
           }));
         }
-        notify('Photo uploaded to Google Drive!');
+        notify(
+          `${res.photos?.length || 1} photo(s) uploaded to ${
+            cloudMeta.mediaMode === 'gcs' ? 'Google Cloud Storage' : 'server storage'
+          }!`
+        );
         return res;
       } catch (err) {
         notify(err.message || 'Photo upload failed.', 'error');
@@ -271,16 +322,49 @@ export function AppProvider({ children }) {
         setSyncing(false);
       }
     },
-    [auth, notify]
+    [cloudMeta.mediaMode, notify]
   );
+
+  const recordVendorPayment = useCallback(
+    async (vendorId, payment) => {
+      setSyncing(true);
+      try {
+        const res = await apiRecordVendorPayment(vendorId, payment);
+        if (res.data) setData({ ...EMPTY_DATA, ...res.data });
+        notify(`Payment of ₹${payment.amount} recorded!`);
+        return res;
+      } catch (err) {
+        notify(err.message || 'Could not record payment.', 'error');
+        throw err;
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [notify]
+  );
+
+  const clearDoneTasks = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const res = await apiClearDoneTasks();
+      if (res.data) setData({ ...EMPTY_DATA, ...res.data });
+      notify(`Cleared ${res.removedCount || 0} completed task(s).`, 'info');
+      return res;
+    } catch (err) {
+      notify(err.message || 'Could not clear tasks.', 'error');
+      throw err;
+    } finally {
+      setSyncing(false);
+    }
+  }, [notify]);
 
   const saveConfig = useCallback(
     async (partial) => {
       setSyncing(true);
       try {
-        const res = await apiSaveConfig(auth, partial);
+        const res = await apiSaveConfig(partial);
         setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
-        notify('Wedding settings saved to Google Sheet.');
+        notify('Wedding settings saved to Google Cloud.');
         return res;
       } catch (err) {
         notify(err.message || 'Failed to save settings.', 'error');
@@ -289,19 +373,19 @@ export function AppProvider({ children }) {
         setSyncing(false);
       }
     },
-    [auth, notify]
+    [notify]
   );
 
   const toggleAttendance = useCallback(
     async (guestId, present) => {
       setAttendance((prev) => ({ ...prev, [String(guestId)]: present }));
       try {
-        await apiSaveAttendance(auth, guestId, present);
+        await apiSaveAttendance(guestId, present);
       } catch (err) {
         notify(err.message || 'Failed to update attendance.', 'error');
       }
     },
-    [auth, notify]
+    [notify]
   );
 
   const allowedSections = getAllowedSections(user);
@@ -310,16 +394,18 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider
       value={{
-        auth,
+        auth: authToken,
         user,
         data,
         config,
         attendance,
+        cloudMeta,
+        sseConnected,
+        live: sseConnected,
+        apiBase: getApiBase(),
         loading,
         initializing,
         syncing,
-        live,
-        appsScriptUrl: getAppsScriptUrl(),
         allowedSections,
         canEdit,
         toasts,
@@ -331,11 +417,14 @@ export function AppProvider({ children }) {
         addRow,
         updateRow,
         deleteRow,
+        bulkImportGuests,
+        bulkUpdateCardStatus,
         runAutoAllocate,
-        uploadPhoto,
+        uploadPhotos,
+        recordVendorPayment,
+        clearDoneTasks,
         saveConfig,
         toggleAttendance,
-        setLive,
       }}
     >
       {children}

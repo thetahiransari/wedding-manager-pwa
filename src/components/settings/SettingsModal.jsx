@@ -1,52 +1,56 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../ui/Modal';
 import { useApp } from '../../context/AppContext';
-import { apiPing, isLiveMode, setAppsScriptUrlOverride } from '../../lib/api';
-import { Database, Save } from 'lucide-react';
+import { apiDownloadBackup, apiHealth, setApiBaseOverride } from '../../lib/api';
+import { Cloud, Download, MessageSquare, Save } from 'lucide-react';
 
 export default function SettingsModal({ open, onClose }) {
-  const { user, config, saveConfig, live, appsScriptUrl, refreshData, setLive, notify } = useApp();
+  const { user, config, saveConfig, cloudMeta, apiBase, sseConnected, refreshData, notify } = useApp();
   const isAdmin = user?.Role === 'Admin';
   const [form, setForm] = useState(config);
-  const [urlInput, setUrlInput] = useState(appsScriptUrl || '');
+  const [baseInput, setBaseInput] = useState(apiBase || '');
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setForm(config);
+      setBaseInput(apiBase || '');
+    }
+  }, [open, config, apiBase]);
 
   const handleTest = async () => {
     setTesting(true);
     try {
-      const res = await apiPing(urlInput.trim());
-      if (!res?.ok) throw new Error(res?.error || 'Connection failed.');
-      notify(`Connected to: ${res.spreadsheet || 'Google Sheet'}!`);
+      const h = await apiHealth();
+      notify(`Healthy! storage=${h.storage}, media=${h.media}, liveClients=${h.sseClients}`);
     } catch (err) {
-      notify(err.message || 'Could not reach Apps Script URL.', 'error');
+      notify(err.message || 'Health check failed.', 'error');
     } finally {
       setTesting(false);
     }
   };
 
-  useEffect(() => {
-    if (open) {
-      setForm(config);
-      setUrlInput(appsScriptUrl || '');
+  const handleBackup = async () => {
+    try {
+      await apiDownloadBackup();
+      notify('JSON backup downloaded.');
+    } catch (err) {
+      notify(err.message || 'Backup failed.', 'error');
     }
-  }, [open, config, appsScriptUrl]);
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const prevUrl = appsScriptUrl || '';
-      if (urlInput.trim() !== prevUrl) {
-        setAppsScriptUrlOverride(urlInput.trim());
-        setLive(isLiveMode());
+      if (baseInput.trim() !== (apiBase || '')) {
+        setApiBaseOverride(baseInput.trim());
       }
       if (isAdmin) {
         await saveConfig(form);
-      } else {
-        notify('Connection settings updated.');
       }
-      if (urlInput.trim() !== prevUrl) {
+      if (baseInput.trim() !== (apiBase || '')) {
         await refreshData(false);
       }
       onClose();
@@ -59,46 +63,59 @@ export default function SettingsModal({ open, onClose }) {
     <Modal
       open={open}
       onClose={onClose}
-      title="Wedding & Backend Settings"
-      subtitle={live ? 'Connected to live Google Sheets & Drive backend.' : 'Connect your Google Apps Script /exec URL.'}
+      title="Cloud Settings & Wedding Config"
+      subtitle="Stored in Google Cloud Firestore and synced live across all devices."
       maxWidth="max-w-xl"
     >
       <form onSubmit={handleSave} className="space-y-4">
-        {/* Connection Box */}
-        <div className="p-3.5 rounded-2xl bg-sand-50 border border-sand-200 space-y-2">
+        {/* Cloud Health & Backend Status */}
+        <div className="p-3.5 rounded-2xl bg-sand-50 border border-sand-200 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-700">
-              <Database className="w-3.5 h-3.5 text-burgundy-700" />
-              Google Apps Script Web App URL
+              <Cloud className="w-3.5 h-3.5 text-burgundy-700" />
+              Google Cloud Run Status
             </div>
             <span
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                live
+                sseConnected
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-amber-50 text-amber-800 border-amber-200'
               }`}
             >
-              {live ? 'LIVE' : 'OFFLINE'}
+              {sseConnected ? 'REAL-TIME LIVE' : 'RECONNECTING'}
             </span>
           </div>
-          <input
-            type="url"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="https://script.google.com/macros/s/.../exec"
-            className="w-full px-3 py-2 rounded-xl border border-sand-200 bg-white text-xs font-mono"
-          />
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] text-stone-500">
-              Also configurable via <code>VITE_APPS_SCRIPT_URL</code> in Netlify env vars.
-            </p>
+
+          <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+            <div className="p-2 rounded-xl bg-white border border-sand-200">
+              <div className="text-stone-400 font-semibold">Database</div>
+              <div className="font-bold text-stone-900 uppercase mt-0.5">{cloudMeta?.storageMode || 'local'}</div>
+            </div>
+            <div className="p-2 rounded-xl bg-white border border-sand-200">
+              <div className="text-stone-400 font-semibold">Media Storage</div>
+              <div className="font-bold text-stone-900 uppercase mt-0.5">{cloudMeta?.mediaMode || 'local'}</div>
+            </div>
+            <div className="p-2 rounded-xl bg-white border border-sand-200">
+              <div className="text-stone-400 font-semibold">Auth Mode</div>
+              <div className="font-bold text-stone-900 mt-0.5">{cloudMeta?.requireLogin ? 'PIN Strict' : 'Open Access'}</div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="url"
+              value={baseInput}
+              onChange={(e) => setBaseInput(e.target.value)}
+              placeholder="Same-origin /api (leave blank on Cloud Run)"
+              className="flex-1 px-3 py-1.5 rounded-xl border border-sand-200 bg-white text-xs font-mono"
+            />
             <button
               type="button"
               onClick={handleTest}
               disabled={testing}
-              className="text-[11px] font-bold text-burgundy-700 hover:underline whitespace-nowrap"
+              className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-sand-200 text-burgundy-700 hover:bg-sand-100 whitespace-nowrap"
             >
-              {testing ? 'Testing…' : 'Test Link'}
+              {testing ? 'Checking…' : 'Health Check'}
             </button>
           </div>
         </div>
@@ -143,7 +160,7 @@ export default function SettingsModal({ open, onClose }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Baraat Venue</label>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Baraat Pickup Venue</label>
               <input
                 type="text"
                 value={form.baraatVenue || ''}
@@ -152,7 +169,7 @@ export default function SettingsModal({ open, onClose }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Walima Venue</label>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Walima / Reception Venue</label>
               <input
                 type="text"
                 value={form.walimaVenue || ''}
@@ -167,16 +184,6 @@ export default function SettingsModal({ open, onClose }) {
                 value={form.cardUrl || ''}
                 onChange={(e) => setForm({ ...form, cardUrl: e.target.value })}
                 placeholder="https://..."
-                className="w-full px-3 py-2 rounded-xl border border-sand-200"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Card Preview Image URL (optional)</label>
-              <input
-                type="url"
-                value={form.cardImageUrl || ''}
-                onChange={(e) => setForm({ ...form, cardImageUrl: e.target.value })}
-                placeholder="https://... (direct image URL)"
                 className="w-full px-3 py-2 rounded-xl border border-sand-200"
               />
             </div>
@@ -199,7 +206,7 @@ export default function SettingsModal({ open, onClose }) {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Hosts Line (Card &amp; WhatsApp)</label>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Hosts Line</label>
               <input
                 type="text"
                 value={form.hostsName || ''}
@@ -227,10 +234,40 @@ export default function SettingsModal({ open, onClose }) {
                 Allow guest photo uploads
               </label>
             </div>
+
+            {/* Custom WhatsApp Template */}
+            <div className="sm:col-span-2 space-y-1">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
+                <MessageSquare className="w-3.5 h-3.5 text-emerald-700" />
+                Custom WhatsApp Invite Template
+              </label>
+              <textarea
+                rows={4}
+                value={form.whatsappTemplate || ''}
+                onChange={(e) => setForm({ ...form, whatsappTemplate: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-sand-200 text-xs font-mono"
+              />
+              <p className="text-[10px] text-stone-500">
+                Variables: <code>{'{name}'}</code> <code>{'{couple}'}</code> <code>{'{hosts}'}</code> <code>{'{adults}'}</code> <code>{'{baraat}'}</code> <code>{'{walima}'}</code> <code>{'{cardUrl}'}</code> <code>{'{mapLink}'}</code> <code>{'{contacts}'}</code>
+              </p>
+            </div>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-sand-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-sand-200">
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={handleBackup}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-sand-200 bg-sand-50 text-stone-700 hover:bg-sand-100"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download JSON Backup
+            </button>
+          ) : (
+            <span />
+          )}
+
           <div className="flex items-center gap-2">
             <button
               type="button"

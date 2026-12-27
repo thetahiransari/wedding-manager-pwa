@@ -220,9 +220,19 @@ export default function VehiclesPage() {
                 onClick={() => runAutoAllocate(false)}
                 disabled={syncing}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-gold-50 border border-gold-200 text-gold-700 hover:bg-gold-100"
+                title="Assign unassigned AUTO guests without moving existing cars"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                 Auto-Assign
+              </button>
+              <button
+                type="button"
+                onClick={() => runAutoAllocate(true)}
+                disabled={syncing}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-gold-200 text-gold-700 hover:bg-gold-50"
+                title="Re-pack AUTO guests cleanly while preserving Dulha_Car & MANUAL rows"
+              >
+                Rebalance
               </button>
               <button
                 type="button"
@@ -438,14 +448,17 @@ export default function VehiclesPage() {
                           </a>
                           <a
                             href={`https://wa.me/${formatPhoneForWhatsApp(v.Driver_Phone)}?text=${encodeURIComponent(
-                              `Assalamu Alaikum ${v.Driver_Name || ''}, aapki gadi ${v.Vehicle_ID} (${v.Vehicle_Name}) Baraat ke liye assigned hai. Pickup: ${v.Pickup_Point}, Time: ${v.Departure_Time}.`
+                              `Assalamu Alaikum ${v.Driver_Name || ''},\nCar: ${v.Vehicle_ID} (${v.Vehicle_Name})\nPickup: ${v.Pickup_Point}\nTime: ${v.Departure_Time}\nPassengers (${passengers.length} groups / ${v.Filled_Seats} adults):\n${
+                                passengers.map((p) => `- ${p.Name} (${p.Baraat_Count} adults, Seat ${p.Seat_Number || '-'})`).join('\n') || '- To be assigned'
+                              }`
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white font-semibold no-print"
+                            title="Send passenger manifest to driver on WhatsApp"
                           >
                             <MessageCircle className="w-3 h-3" />
-                            WA
+                            Send List
                           </a>
                         </div>
                       ) : (

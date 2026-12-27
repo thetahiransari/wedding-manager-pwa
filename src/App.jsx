@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Database } from 'lucide-react';
 import { useApp } from './context/AppContext';
 import AppShell from './components/layout/AppShell';
 import ToastContainer from './components/ui/Toast';
 import Modal from './components/ui/Modal';
+import GlobalSearchModal from './components/ui/GlobalSearchModal';
 import UnifiedGuestForm from './components/guests/UnifiedGuestForm';
 import SettingsModal from './components/settings/SettingsModal';
 
@@ -19,15 +19,27 @@ import RunSheetPage from './pages/RunSheetPage';
 import RolesPage from './pages/RolesPage';
 
 export default function App() {
-  const { user, data, initializing, live, allowedSections, addRow } = useApp();
+  const { user, data, initializing, allowedSections, addRow } = useApp();
   const [activeSection, setActiveSection] = useState('dashboard');
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [guestPhotosMode, setGuestPhotosMode] = useState(false);
 
-  // Keep activeSection within user's RBAC allowed sections
+  // Global Ctrl+K / Cmd+K Quick Search shortcut
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     if (!allowedSections.includes(activeSection)) {
@@ -41,7 +53,7 @@ export default function App() {
         <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-burgundy-700 to-burgundy-900 text-gold-200 flex items-center justify-center font-serif font-bold text-2xl animate-pulse border border-gold-400/30">
           W
         </div>
-        <p className="text-xs font-medium text-stone-500">Loading Wedding Manager…</p>
+        <p className="text-xs font-medium text-stone-500">Connecting to Google Cloud Run…</p>
       </div>
     );
   }
@@ -70,7 +82,7 @@ export default function App() {
   const handleQuickAdd = async (payload) => {
     setQuickBusy(true);
     try {
-      await addRow('Guests_Master', payload, 'Guest added & synced to Cards, Totals & Baraat.');
+      await addRow('Guests_Master', payload, 'Guest added & synced live across all devices.');
       setQuickAddOpen(false);
     } finally {
       setQuickBusy(false);
@@ -112,33 +124,16 @@ export default function App() {
         onSelectSection={setActiveSection}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenLogin={() => setLoginOpen(true)}
+        onOpenSearch={() => setSearchOpen(true)}
       >
-        {!live && (
-          <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-950 no-print">
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-amber-700 shrink-0" />
-              <span>
-                <strong>Open Access Mode:</strong> Connect your Google Apps Script <code>/exec</code> URL to load &amp; save live Google Sheet data.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-burgundy-700 text-white font-semibold whitespace-nowrap hover:bg-burgundy-800"
-            >
-              Connect Sheet
-            </button>
-          </div>
-        )}
         {renderSection()}
       </AppShell>
 
-      {/* Quick Unified Guest Form Modal */}
       <Modal
         open={quickAddOpen}
         onClose={() => setQuickAddOpen(false)}
         title="Quick Add Guest (Unified Form)"
-        subtitle="Adds to Guests_Master, Card Tracker, Totals & auto-assigns Baraat Innova seat."
+        subtitle="Saves to Firestore, syncs Card Tracker, Totals & auto-assigns Innova seat."
         maxWidth="max-w-2xl"
       >
         <UnifiedGuestForm
@@ -150,6 +145,12 @@ export default function App() {
           onCancel={() => setQuickAddOpen(false)}
         />
       </Modal>
+
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onJump={(sec) => allowedSections.includes(sec) && setActiveSection(sec)}
+      />
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ToastContainer />

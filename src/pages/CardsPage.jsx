@@ -13,7 +13,7 @@ import { buildPersonalizedCardUrl, buildWhatsAppLink, formatShortDate } from '..
 import { EmptyState, StatusBadge } from '../components/ui/Badges';
 
 export default function CardsPage() {
-  const { user, data, config, canEdit, updateRow, notify } = useApp();
+  const { user, data, config, canEdit, updateRow, bulkUpdateCardStatus, notify } = useApp();
   const [statusFilter, setStatusFilter] = useState('All');
   const [channelFilter, setChannelFilter] = useState('All');
   const [search, setSearch] = useState('');
@@ -54,6 +54,27 @@ export default function CardsPage() {
     );
   };
 
+  const handleCopyAllPending = () => {
+    const pending = guests.filter((g) => g.Card_Status === 'Pending' && g.Name);
+    if (!pending.length) {
+      notify('No pending cards left!', 'info');
+      return;
+    }
+    const text = pending
+      .map((g) => `${g.Name} (${g.Phone || '-'}): ${buildPersonalizedCardUrl(config.cardUrl, g.Name)}`)
+      .join('\n');
+    navigator.clipboard?.writeText(text);
+    notify(`Copied ${pending.length} pending personalized link(s)!`);
+  };
+
+  const handleBulkMarkSent = async () => {
+    const ids = filtered.filter((g) => g.Card_Status === 'Pending').map((g) => g.Guest_ID);
+    if (!ids.length) {
+      notify('No pending cards in current filter.', 'info');
+      return;
+    }
+    await bulkUpdateCardStatus(ids, 'Sent');
+  };
   const handleCopyLink = () => {
     if (!config.cardUrl) return;
     navigator.clipboard?.writeText(config.cardUrl);
@@ -180,6 +201,24 @@ export default function CardsPage() {
                   {ch}
                 </button>
               ))}
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCopyAllPending}
+                    className="px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border border-gold-200 bg-gold-50 text-gold-700 hover:bg-gold-100"
+                  >
+                    Copy Pending Links
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBulkMarkSent}
+                    className="px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  >
+                    Mark Pending Sent
+                  </button>
+                </>
+              )}
             </div>
           </div>
 

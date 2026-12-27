@@ -17,9 +17,10 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import PrintHeader from '../components/ui/PrintHeader';
 
 export default function VendorsPage() {
-  const { data, canEdit, addRow, updateRow, deleteRow } = useApp();
+  const { data, canEdit, addRow, updateRow, deleteRow, recordVendorPayment } = useApp();
   const [catFilter, setCatFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
+  const [payVendor, setPayVendor] = useState(null);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [totalInput, setTotalInput] = useState('');
@@ -72,6 +73,23 @@ export default function VendorsPage() {
       }
       setModalOpen(false);
       setEditing(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRecordPayment = async (e) => {
+    e.preventDefault();
+    if (!payVendor) return;
+    const fd = new FormData(e.currentTarget);
+    const amount = Number(fd.get('amount')) || 0;
+    const note = String(fd.get('note') || '').trim();
+    const date = String(fd.get('date') || new Date().toISOString().slice(0, 10));
+    if (amount <= 0) return;
+    setBusy(true);
+    try {
+      await recordVendorPayment(payVendor.Vendor_ID, { amount, note, date });
+      setPayVendor(null);
     } finally {
       setBusy(false);
     }
@@ -240,6 +258,13 @@ export default function VendorsPage() {
                     <div className="flex items-center gap-1 no-print">
                       <button
                         type="button"
+                        onClick={() => setPayVendor(v)}
+                        className="px-2 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100"
+                      >
+                        + Pay
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openModal(v)}
                         className="p-1.5 rounded-lg text-stone-600 hover:bg-sand-100"
                       >
@@ -370,6 +395,80 @@ export default function VendorsPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(payVendor)}
+        onClose={() => setPayVendor(null)}
+        title={`Record Payment — ${payVendor?.Vendor_Name || ''}`}
+        subtitle={`Current Balance Due: ${formatCurrency(payVendor?.Balance_Due || 0)}`}
+        maxWidth="max-w-md"
+      >
+        {payVendor && (
+          <form onSubmit={handleRecordPayment} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Amount Paid (₹) *</label>
+              <input
+                name="amount"
+                type="number"
+                min="1"
+                required
+                defaultValue={payVendor.Balance_Due > 0 ? payVendor.Balance_Due : ''}
+                className="w-full px-3 py-2.5 rounded-xl border border-sand-200"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Date</label>
+                <input
+                  name="date"
+                  type="date"
+                  defaultValue={new Date().toISOString().slice(0, 10)}
+                  className="w-full px-3 py-2 rounded-xl border border-sand-200"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Method / Note</label>
+                <input
+                  name="note"
+                  placeholder="UPI / Cash / Cheque"
+                  className="w-full px-3 py-2 rounded-xl border border-sand-200"
+                />
+              </div>
+            </div>
+
+            {(payVendor.Payment_Log || []).length > 0 && (
+              <div className="pt-2 border-t border-sand-200 space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Payment History</div>
+                <div className="max-h-32 overflow-y-auto divide-y divide-sand-100 text-xs">
+                  {payVendor.Payment_Log.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between py-1.5">
+                      <span className="text-stone-600">{p.date} · {p.note || 'Installment'}</span>
+                      <strong className="text-emerald-700 tabular-nums">{formatCurrency(p.amount)}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-sand-200">
+              <button
+                type="button"
+                onClick={() => setPayVendor(null)}
+                className="px-4 py-2 rounded-xl text-sm border border-sand-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-700 text-white"
+              >
+                {busy ? 'Saving…' : 'Record Payment'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <ConfirmModal

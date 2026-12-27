@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wedding-manager-v1';
+const CACHE_NAME = 'wedding-manager-cloudrun-v2';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -22,11 +22,12 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
 
-  // Never cache Google Apps Script / Drive / API requests
+  // Never cache API, SSE real-time streams, uploads, or external storage
   if (
-    url.hostname.includes('script.google.com') ||
-    url.hostname.includes('googleusercontent.com') ||
-    url.hostname.includes('drive.google.com')
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/uploads/') ||
+    url.pathname === '/healthz' ||
+    url.hostname.includes('storage.googleapis.com')
   ) {
     return;
   }

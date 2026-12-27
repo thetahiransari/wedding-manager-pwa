@@ -18,7 +18,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import PrintHeader from '../components/ui/PrintHeader';
 
 export default function TasksPage() {
-  const { user, data, canEdit, addRow, updateRow, deleteRow } = useApp();
+  const { user, data, canEdit, addRow, updateRow, deleteRow, clearDoneTasks } = useApp();
   const [phaseFilter, setPhaseFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -48,6 +48,7 @@ export default function TasksPage() {
       Assigned_To: String(fd.get('Assigned_To') || '').trim(),
       Dispatch_Status: fd.get('Dispatch_Status'),
       Due_Time: String(fd.get('Due_Time') || '').trim(),
+      Priority: fd.get('Priority') || 'Normal',
       Notes: String(fd.get('Notes') || '').trim(),
     };
     setBusy(true);
@@ -122,17 +123,28 @@ export default function TasksPage() {
             Print Sheet
           </button>
           {canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-burgundy-700 text-white hover:bg-burgundy-800 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              Add Custom Task
-            </button>
+            <>
+              {user?.Role === 'Admin' && tasks.some((t) => t.Dispatch_Status === 'Done') && (
+                <button
+                  type="button"
+                  onClick={clearDoneTasks}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-sand-200 text-stone-600 hover:bg-red-50 hover:text-red-700"
+                >
+                  Clear Done
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-burgundy-700 text-white hover:bg-burgundy-800 shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Add Custom Task
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -197,6 +209,11 @@ export default function TasksPage() {
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-burgundy-50 text-burgundy-700">
                       {t.Type}
                     </span>
+                    {t.Priority === 'High' && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
+                        HIGH
+                      </span>
+                    )}
                   </div>
                   <h3 className={`font-semibold text-stone-900 leading-snug ${t.Dispatch_Status === 'Done' ? 'line-through text-stone-500' : ''}`}>
                     {t.Title}
@@ -333,6 +350,18 @@ export default function TasksPage() {
                 placeholder="e.g., Day -1 / 04:00 PM"
                 className="w-full px-3 py-2 rounded-xl border border-sand-200"
               />
+            </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Priority</label>
+              <select
+                name="Priority"
+                defaultValue={editing?.Priority || 'Normal'}
+                className="w-full px-3 py-2 rounded-xl border border-sand-200 bg-white text-sm"
+              >
+                <option value="Normal">Normal</option>
+                <option value="High">High (Urgent)</option>
+                <option value="Low">Low</option>
+              </select>
             </div>
           </div>
           <div>

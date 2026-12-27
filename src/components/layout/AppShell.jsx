@@ -10,6 +10,7 @@ import {
   Mail,
   Menu,
   RefreshCw,
+  Search,
   Settings,
   ShieldCheck,
   Users,
@@ -32,8 +33,16 @@ const SECTION_ICONS = {
   roles: ShieldCheck,
 };
 
-export default function AppShell({ activeSection, onSelectSection, onOpenSettings, onOpenLogin, children }) {
-  const { auth, user, config, allowedSections, live, syncing, refreshData, logout } = useApp();
+export default function AppShell({ activeSection, onSelectSection, onOpenSettings, onOpenLogin, onOpenSearch, children }) {
+  const { auth, user, config, allowedSections, cloudMeta, sseConnected, syncing, refreshData, logout } = useApp();
+  const statusLabel =
+    cloudMeta?.storageMode === 'firestore'
+      ? sseConnected
+        ? 'Cloud Run · Live'
+        : 'Firestore Sync'
+      : sseConnected
+      ? 'Local Cloud · Live'
+      : 'Connecting…';
   const [moreOpen, setMoreOpen] = useState(false);
 
   const visibleSections = ALL_SECTIONS.filter((s) => allowedSections.includes(s.id));
@@ -68,15 +77,26 @@ export default function AppShell({ activeSection, onSelectSection, onOpenSetting
           <div className="mt-3 flex items-center gap-1.5">
             <span
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                live
+                sseConnected
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-amber-50 text-amber-800 border-amber-200'
               }`}
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              {live ? 'Live Google Sheets' : 'Sheet Not Connected'}
+              <span className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+              {statusLabel}
             </span>
           </div>
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className="mt-3 w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-sand-50 border border-sand-200 text-xs text-stone-500 hover:border-gold-400 transition-colors"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5" />
+              Quick Search…
+            </span>
+            <kbd className="text-[10px] font-mono bg-white border border-sand-200 px-1.5 py-0.5 rounded">Ctrl K</kbd>
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
@@ -170,16 +190,24 @@ export default function AppShell({ activeSection, onSelectSection, onOpenSetting
                 </div>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                    className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-emerald-500' : 'bg-amber-500'}`}
                   />
                   <span className="text-[10px] font-medium text-stone-500 truncate">
-                    {live ? 'Live Sheet' : 'Offline'} · {user?.Role?.replace('_', ' ')}
+                    {statusLabel} · {user?.Role?.replace('_', ' ')}
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onOpenSearch}
+                className="p-2 rounded-lg text-stone-600 hover:bg-sand-100"
+                aria-label="Search"
+              >
+                <Search className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 onClick={() => refreshData(false)}

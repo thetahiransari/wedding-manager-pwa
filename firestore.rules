@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// ===============================================================
+// Cloud Firestore Security Rules — Wedding & Walima Manager
+// ===============================================================
+//
+// Access Architecture / Assumed Data Model:
+//   - Backend-only access model.
+//   - This application runs on Google Cloud Run with an Express API
+//     backend that accesses Cloud Firestore exclusively via the
+//     Google Cloud Firestore Server SDK (@google-cloud/firestore) /
+//     Firebase Admin SDK using the service's IAM service account.
+//   - IAM-authenticated server SDK requests bypass Firestore
+//     Security Rules and are governed by Google Cloud IAM roles.
+//   - Web, PWA, and mobile clients NEVER connect to or read/write
+//     Cloud Firestore directly. All client requests must go through
+//     the authenticated Express backend API on Cloud Run.
+//
+// Security Posture:
+//   - Strict default-deny lockdown for all client SDK access across
+//     every collection, document, and nested subcollection path.
+//   - Prevents unauthorized reads (including PII exposure), writes,
+//     enumeration/listing, schema pollution, privilege escalation,
+//     and client-driven resource exhaustion.
+//   - Because server-side IAM calls bypass these rules, all
+//     authentication, authorization, RBAC, input validation, size
+//     limits, immutable field checks, and rate limiting MUST be
+//     enforced inside the Cloud Run Express backend.
+//
+// Note:
+//   If direct Firebase Client SDK access is ever introduced in the
+//   future, replace this file with least-privilege, authenticated
+//   per-collection rules including strict validator functions for
+//   both create and update operations before deploying.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Unconditionally deny all direct client reads and writes
+    // (get, list, create, update, delete) at every path depth.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

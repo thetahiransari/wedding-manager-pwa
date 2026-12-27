@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Image as ImageIcon,
@@ -15,13 +17,13 @@ import { EmptyState, StatusBadge } from '../components/ui/Badges';
 import Modal from '../components/ui/Modal';
 import ConfirmModal from '../components/ui/ConfirmModal';
 
-function compressImageToBase64(file, maxWidth = 1400, quality = 0.8) {
-  return new Promise((resolve, reject) => {
+function compressImageToFile(file, maxWidth = 1600, quality = 0.84) {
+  return new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read file.'));
+    reader.onerror = () => resolve(file);
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => resolve({ base64Data: reader.result, mimeType: file.type || 'image/jpeg' });
+      img.onerror = () => resolve(file);
       img.onload = () => {
         const scale = Math.min(1, maxWidth / Math.max(img.width, img.height));
         const w = Math.max(1, Math.round(img.width * scale));
@@ -29,10 +31,16 @@ function compressImageToBase64(file, maxWidth = 1400, quality = 0.8) {
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        resolve({ base64Data: dataUrl, mimeType: 'image/jpeg' });
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) return resolve(file);
+            const cleanName = (file.name || `photo-${Date.now()}.jpg`).replace(/\.[^.]+$/, '') + '.jpg';
+            resolve(new File([blob], cleanName, { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          quality
+        );
       };
       img.src = reader.result;
     };
@@ -41,7 +49,7 @@ function compressImageToBase64(file, maxWidth = 1400, quality = 0.8) {
 }
 
 export default function PhotosPage({ guestMode = false, onBack = null }) {
-  const { user, data, live, canEdit, uploadPhoto, deleteRow, notify } = useApp();
+  const { user, data, cloudMeta, canEdit, uploadPhotos, deleteRow, notify } = useApp();
   const [tagFilter, setTagFilter] = useState('All');
   const [uploaderName, setUploaderName] = useState(user?.Name || '');
   const [eventTag, setEventTag] = useState('Baraat');
@@ -64,16 +72,11 @@ export default function PhotosPage({ guestMode = false, onBack = null }) {
     const files = Array.from(fileList);
     setUploading(true);
     try {
-      for (const file of files) {
-        const { base64Data, mimeType } = await compressImageToBase64(file);
-        await uploadPhoto({
-          base64Data,
-          mimeType,
-          fileName: file.name || `wedding-${Date.now()}.jpg`,
-          uploaderName: uploaderName.trim() || user?.Name || 'Guest',
-          eventTag,
-        });
-      }
+      const compressed = await Promise.all(files.map((f) => compressImageToFile(f)));
+      await uploadPhotos(compressed, {
+        uploaderName: uploaderName.trim() || user?.Name || 'Guest',
+        eventTag,
+      });
     } catch (err) {
       notify(err.message || 'Upload failed.', 'error');
     } finally {
@@ -81,6 +84,14 @@ export default function PhotosPage({ guestMode = false, onBack = null }) {
       if (galleryInputRef.current) galleryInputRef.current.value = '';
       if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
+  };
+
+  const previewIndex = preview ? filtered.findIndex((p) => p.Photo_ID === preview.Photo_ID) : -1;
+  const goPrev = () => {
+    if (previewIndex > 0) setPreview(filtered[previewIndex - 1]);
+  };
+  const goNext = () => {
+    if (previewIndex >= 0 && previewIndex < filtered.length - 1) setPreview(filtered[previewIndex + 1]);
   };
 
   const handleDelete = async () => {
@@ -109,9 +120,11 @@ export default function PhotosPage({ guestMode = false, onBack = null }) {
               Back to Login
             </button>
           )}
-          <h1 className="font-serif text-2xl font-bold text-stone-900">Google Drive Photo Hub</h1>
+          <h1 className="font-serif text-2xl font-bold text-stone-900">Cloud Photo Hub</h1>
           <p className="text-xs sm:text-sm text-stone-500">
-            Photos upload directly to the Google Drive folder and log in Photos_Log.
+            {cloudMeta?.mediaMode === 'gcs'
+              ? 'Direct multi-photo upload to Google Cloud Storage (compressed for mobile speed).'
+              : 'Direct multi-photo upload with automatic compression & event tags.'}
           </p>
         </div>
       </div>
@@ -276,7 +289,7 @@ export default function PhotosPage({ guestMode = false, onBack = null }) {
         </>
       )}
 
-      {/* Lightbox Preview */}
+      {/* Lightbox Preview with Next/Prev */}
       <Modal
         open={Boolean(preview)}
         onClose={() => setPreview(null)}
@@ -286,13 +299,40 @@ export default function PhotosPage({ guestMode = false, onBack = null }) {
       >
         {preview && (
           <div className="space-y-3">
-            <img
-              src={getDriveThumbnailUrl(preview.Drive_URL)}
-              alt={preview.File_Name}
-              className="w-full max-h-[65vh] object-contain rounded-2xl bg-stone-950"
-            />
+            <div className="relative">
+              <img
+                src={getDriveThumbnailUrl(preview.Drive_URL)}
+                alt={preview.File_Name}
+                className="w-full max-h-[65vh] object-contain rounded-2xl bg-stone-950"
+              />
+              {previewIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  className="absolute left-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/85 text-stone-900 shadow hover:bg-white"
+                  aria-label="Previous photo"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+              {previewIndex >= 0 && previewIndex < filtered.length - 1 && (
+                <button
+                  type="button"
+                  onClick={goNext}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/85 text-stone-900 shadow hover:bg-white"
+                  aria-label="Next photo"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              )}
+            </div>
             <div className="flex items-center justify-between gap-2">
-              <StatusBadge value={preview.Event_Tag} />
+              <div className="flex items-center gap-2">
+                <StatusBadge value={preview.Event_Tag} />
+                <span className="text-xs text-stone-400">
+                  {previewIndex + 1} / {filtered.length}
+                </span>
+              </div>
               <div className="flex items-center gap-2">
                 <a
                   href={preview.Drive_URL}
