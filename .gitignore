@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.zip
+
+# Environment variables (never commit real Apps Script URLs or secrets)
+.env
+.env.local
+.env.*.local
+
+# Logs & OS files
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
