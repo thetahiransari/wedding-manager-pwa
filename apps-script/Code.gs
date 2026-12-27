@@ -25,6 +25,11 @@ const SPREADSHEET_ID = 'YOUR_GOOGLE_SHEET_ID_HERE';
 const DRIVE_FOLDER_ID = 'YOUR_GOOGLE_DRIVE_FOLDER_ID_HERE';
 const AUTO_DRIVE_FOLDER_NAME = 'Wedding Manager Photos';
 
+// Open Access Mode:
+//   false = Dashboard & API open directly without Phone+PIN login (login stays optional for role switching)
+//   true  = Strictly require Phone+PIN login against Users_Roles sheet
+const REQUIRE_LOGIN = false;
+
 const SCHEMAS = {
   Users_Roles: {
     pk: 'User_ID',
@@ -178,7 +183,7 @@ function doGet(e) {
     }
 
     if (action === 'getAll') {
-      const auth = resolveCaller_(params.phone, params.pin);
+      const auth = resolveRequestCaller_(params.phone, params.pin);
       if (!auth) {
         return jsonResponse({ ok: false, error: 'Unauthorized: valid phone and PIN required.' });
       }
@@ -188,6 +193,7 @@ function doGet(e) {
         config: getConfig_(),
         attendance: getAttendance_(),
         user: sanitizeUser_(auth),
+        requireLogin: REQUIRE_LOGIN,
       });
     }
 
@@ -196,7 +202,7 @@ function doGet(e) {
       if (!SCHEMAS[sheetName] || sheetName === 'Settings') {
         return jsonResponse({ ok: false, error: 'Unknown sheet: ' + sheetName });
       }
-      const auth = resolveCaller_(params.phone, params.pin);
+      const auth = resolveRequestCaller_(params.phone, params.pin);
       if (!auth) return jsonResponse({ ok: false, error: 'Unauthorized.' });
       const allData = getFilteredDataForRole_(auth);
       return jsonResponse({ ok: true, sheet: sheetName, rows: allData[sheetName] || [] });
@@ -253,7 +259,7 @@ function doPost(e) {
 
     // Photo upload to Google Drive (authenticated OR public if enabled in Settings)
     if (action === 'uploadPhoto') {
-      const caller = body.phone && body.pin ? resolveCaller_(body.phone, body.pin) : null;
+      const caller = body.phone && body.pin ? resolveCaller_(body.phone, body.pin) : (!REQUIRE_LOGIN ? getOpenAccessUser_() : null);
       const cfg = getConfig_();
       if (!caller && !cfg.allowGuestPhotoUpload) {
         return jsonResponse({ ok: false, error: 'Guest photo uploads are currently disabled.' });
@@ -263,8 +269,8 @@ function doPost(e) {
       return jsonResponse({ ok: true, photo: uploaded });
     }
 
-    // Authenticated actions
-    const caller = resolveCaller_(body.auth && body.auth.phone, body.auth && body.auth.pin);
+    // Authenticated actions (or Open Access when REQUIRE_LOGIN = false)
+    const caller = resolveRequestCaller_(body.auth && body.auth.phone, body.auth && body.auth.pin);
     if (!caller) {
       return jsonResponse({ ok: false, error: 'Session expired or invalid credentials.' });
     }
@@ -781,6 +787,23 @@ function saveConfigToSheet_(partial) {
   return merged;
 }
 
+function getOpenAccessUser_() {
+  return {
+    User_ID: 'OPEN',
+    Name: 'Open Access',
+    Phone: '',
+    Role: 'Admin',
+    Can_Edit: 'YES',
+    Assigned_Sections: ROLE_DEFAULT_SECTIONS.Admin,
+  };
+}
+
+function resolveRequestCaller_(phone, pin) {
+  const matched = resolveCaller_(phone, pin);
+  if (matched) return matched;
+  if (!REQUIRE_LOGIN) return getOpenAccessUser_();
+  return null;
+}
 function resolveCaller_(phone, pin) {
   const cleanPhone = normalizePhone_(phone || '');
   const cleanPin = String(pin || '').trim();

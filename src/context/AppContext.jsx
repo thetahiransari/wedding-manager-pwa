@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { DEFAULT_WEDDING_CONFIG } from '../config/constants';
+import { DEFAULT_WEDDING_CONFIG, ROLE_META } from '../config/constants';
 import {
   apiAddRow,
   apiAutoAllocate,
@@ -17,6 +17,15 @@ import {
 import { canUserEdit, generateId, getAllowedSections } from '../lib/logic';
 
 const SESSION_KEY = 'wm_auth_session_v2';
+
+const OPEN_USER = {
+  User_ID: 'OPEN',
+  Name: 'Open Access',
+  Phone: '',
+  Role: 'Admin',
+  Can_Edit: 'YES',
+  Assigned_Sections: ROLE_META.Admin.defaultSections.join(','),
+};
 
 const EMPTY_DATA = {
   Users_Roles: [],
@@ -39,7 +48,7 @@ export function AppProvider({ children }) {
       return null;
     }
   });
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(OPEN_USER);
   const [data, setData] = useState(EMPTY_DATA);
   const [config, setConfig] = useState(DEFAULT_WEDDING_CONFIG);
   const [attendance, setAttendance] = useState({});
@@ -63,18 +72,18 @@ export function AppProvider({ children }) {
 
   const refreshData = useCallback(
     async (silent = false) => {
-      if (!auth || !isLiveMode()) return;
+      if (!isLiveMode()) return;
       if (!silent) setSyncing(true);
       try {
         const res = await apiGetAll(auth);
-        setUser(res.user);
+        setUser(res.user || OPEN_USER);
         setData({ ...EMPTY_DATA, ...(res.data || {}) });
         if (res.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
         if (res.attendance) setAttendance(res.attendance);
         setLive(true);
       } catch (err) {
         if (!silent) notify(err.message || 'Failed to sync with Google Sheets.', 'error');
-        if (err.message && err.message.toLowerCase().includes('session')) {
+        if (err.message && /unauthorized|session/i.test(err.message)) {
           setAuth(null);
           setUser(null);
           localStorage.removeItem(SESSION_KEY);
@@ -87,34 +96,39 @@ export function AppProvider({ children }) {
     [auth, notify]
   );
 
-  // Restore session or load public config from Google Sheets on boot
+  // Open dashboard directly (login is optional unless REQUIRE_LOGIN = true on backend)
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         if (!isLiveMode()) {
           setLive(false);
+          setUser(OPEN_USER);
           return;
         }
-        if (auth) {
-          const res = await apiGetAll(auth);
-          if (!active) return;
-          setUser(res.user);
-          setData({ ...EMPTY_DATA, ...(res.data || {}) });
-          if (res.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
-          if (res.attendance) setAttendance(res.attendance);
-          setLive(true);
-        } else {
-          const pub = await apiGetPublicConfig();
-          if (!active) return;
-          if (pub.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...pub.config });
-        }
-      } catch {
+        const res = await apiGetAll(auth);
+        if (!active) return;
+        setUser(res.user || OPEN_USER);
+        setData({ ...EMPTY_DATA, ...(res.data || {}) });
+        if (res.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...res.config });
+        if (res.attendance) setAttendance(res.attendance);
+        setLive(true);
+      } catch (err) {
         if (!active) return;
         setAuth(null);
-        setUser(null);
         localStorage.removeItem(SESSION_KEY);
         sessionStorage.removeItem(SESSION_KEY);
+        if (err.message && /unauthorized|session/i.test(err.message)) {
+          // Backend has REQUIRE_LOGIN = true -> fall back to Login screen
+          setUser(null);
+          try {
+            const pub = await apiGetPublicConfig();
+            if (active && pub.config) setConfig({ ...DEFAULT_WEDDING_CONFIG, ...pub.config });
+          } catch (_) {}
+        } else {
+          // Keep dashboard open cleanly even if sheet URL unreachable
+          setUser(OPEN_USER);
+        }
       } finally {
         if (active) setInitializing(false);
       }
@@ -155,11 +169,10 @@ export function AppProvider({ children }) {
 
   const logout = useCallback(() => {
     setAuth(null);
-    setUser(null);
-    setData(EMPTY_DATA);
+    setUser(OPEN_USER);
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
-    notify('Signed out.', 'info');
+    notify('Switched back to Open Access mode.', 'info');
   }, [notify]);
 
   const addRow = useCallback(

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Database } from 'lucide-react';
 import { useApp } from './context/AppContext';
 import AppShell from './components/layout/AppShell';
 import ToastContainer from './components/ui/Toast';
@@ -18,11 +19,12 @@ import RunSheetPage from './pages/RunSheetPage';
 import RolesPage from './pages/RolesPage';
 
 export default function App() {
-  const { user, data, initializing, allowedSections, addRow } = useApp();
+  const { user, data, initializing, live, allowedSections, addRow } = useApp();
   const [activeSection, setActiveSection] = useState('dashboard');
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const [guestPhotosMode, setGuestPhotosMode] = useState(false);
 
   // Keep activeSection within user's RBAC allowed sections
@@ -44,7 +46,7 @@ export default function App() {
     );
   }
 
-  if (!user) {
+  if (!user || loginOpen) {
     if (guestPhotosMode) {
       return (
         <>
@@ -55,7 +57,11 @@ export default function App() {
     }
     return (
       <>
-        <LoginPage onOpenGuestPhotos={() => setGuestPhotosMode(true)} />
+        <LoginPage
+          onOpenGuestPhotos={() => setGuestPhotosMode(true)}
+          onBack={user ? () => setLoginOpen(false) : null}
+          onSuccess={() => setLoginOpen(false)}
+        />
         <ToastContainer />
       </>
     );
@@ -105,7 +111,25 @@ export default function App() {
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenLogin={() => setLoginOpen(true)}
       >
+        {!live && (
+          <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-950 no-print">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                <strong>Open Access Mode:</strong> Connect your Google Apps Script <code>/exec</code> URL to load &amp; save live Google Sheet data.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-burgundy-700 text-white font-semibold whitespace-nowrap hover:bg-burgundy-800"
+            >
+              Connect Sheet
+            </button>
+          </div>
+        )}
         {renderSection()}
       </AppShell>
 

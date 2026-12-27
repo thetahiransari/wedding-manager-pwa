@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   Camera,
   CheckCircle2,
   ClipboardList,
@@ -13,7 +14,7 @@ import { apiPing, apiPublicSubmitGuest, isLiveMode, setAppsScriptUrlOverride } f
 import UnifiedGuestForm from '../components/guests/UnifiedGuestForm';
 import Modal from '../components/ui/Modal';
 
-export default function LoginPage({ onOpenGuestPhotos }) {
+export default function LoginPage({ onOpenGuestPhotos, onBack = null, onSuccess = null }) {
   const { login, loading, live, appsScriptUrl, config, notify, setLive } = useApp();
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
@@ -34,7 +35,8 @@ export default function LoginPage({ onOpenGuestPhotos }) {
       notify('First connect your Google Apps Script /exec URL.', 'warning');
       return;
     }
-    await login(phone, pin, remember);
+    const ok = await login(phone, pin, remember);
+    if (ok && onSuccess) onSuccess();
   };
 
   const handlePublicRsvp = async (payload) => {
@@ -81,6 +83,18 @@ export default function LoginPage({ onOpenGuestPhotos }) {
       </div>
 
       <div className="relative z-10 w-full max-w-md space-y-4">
+        {/* Optional Back to Open Dashboard */}
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-burgundy-700 hover:underline"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Open Dashboard
+          </button>
+        )}
+
         {/* Header */}
         <div className="text-center space-y-2 mb-2">
           <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-burgundy-700 to-burgundy-900 text-gold-200 flex items-center justify-center font-serif font-bold text-2xl tracking-wider shadow-card border border-gold-400/40">

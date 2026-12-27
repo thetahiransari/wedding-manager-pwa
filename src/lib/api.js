@@ -73,7 +73,7 @@ export async function apiLogin(phone, pin) {
 }
 
 export async function apiGetAll(auth) {
-  return postToAppsScript({ action: 'getAll', auth });
+  return postToAppsScript({ action: 'getAll', auth: auth || null });
 }
 
 export async function apiGetPublicConfig() {
@@ -88,19 +88,19 @@ export async function apiPublicSubmitGuest(row) {
 }
 
 export async function apiAddRow(auth, sheet, row) {
-  return postToAppsScript({ action: 'add', auth, sheet, row });
+  return postToAppsScript({ action: 'add', auth: auth || null, sheet, row });
 }
 
 export async function apiUpdateRow(auth, sheet, id, row) {
-  return postToAppsScript({ action: 'update', auth, sheet, id, row });
+  return postToAppsScript({ action: 'update', auth: auth || null, sheet, id, row });
 }
 
 export async function apiDeleteRow(auth, sheet, id) {
-  return postToAppsScript({ action: 'delete', auth, sheet, id });
+  return postToAppsScript({ action: 'delete', auth: auth || null, sheet, id });
 }
 
 export async function apiAutoAllocate(auth, rebalanceAuto = false) {
-  return postToAppsScript({ action: 'autoAllocate', auth, rebalanceAuto });
+  return postToAppsScript({ action: 'autoAllocate', auth: auth || null, rebalanceAuto });
 }
 
 export async function apiUploadPhoto(auth, { base64Data, mimeType, fileName, uploaderName, eventTag }) {
@@ -117,9 +117,9 @@ export async function apiUploadPhoto(auth, { base64Data, mimeType, fileName, upl
 }
 
 export async function apiSaveConfig(auth, config) {
-  return postToAppsScript({ action: 'saveConfig', auth, config });
+  return postToAppsScript({ action: 'saveConfig', auth: auth || null, config });
 }
 
 export async function apiSaveAttendance(auth, guestId, present) {
-  return postToAppsScript({ action: 'saveAttendance', auth, guestId, present });
+  return postToAppsScript({ action: 'saveAttendance', auth: auth || null, guestId, present });
 }

@@ -5,6 +5,7 @@ import {
   Car,
   CheckSquare,
   LayoutDashboard,
+  LogIn,
   LogOut,
   Mail,
   Menu,
@@ -31,8 +32,8 @@ const SECTION_ICONS = {
   roles: ShieldCheck,
 };
 
-export default function AppShell({ activeSection, onSelectSection, onOpenSettings, children }) {
-  const { user, config, allowedSections, live, syncing, refreshData, logout } = useApp();
+export default function AppShell({ activeSection, onSelectSection, onOpenSettings, onOpenLogin, children }) {
+  const { auth, user, config, allowedSections, live, syncing, refreshData, logout } = useApp();
   const [moreOpen, setMoreOpen] = useState(false);
 
   const visibleSections = ALL_SECTIONS.filter((s) => allowedSections.includes(s.id));
@@ -129,15 +130,27 @@ export default function AppShell({ activeSection, onSelectSection, onOpenSetting
             >
               <Settings className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={logout}
-              className="p-2 rounded-xl bg-white border border-sand-200 text-red-600 hover:bg-red-50 transition-colors"
-              title="Logout"
-              aria-label="Logout"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            {auth ? (
+              <button
+                type="button"
+                onClick={logout}
+                className="p-2 rounded-xl bg-white border border-sand-200 text-red-600 hover:bg-red-50 transition-colors"
+                title="Logout (return to Open Access)"
+                aria-label="Logout"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="p-2 rounded-xl bg-white border border-sand-200 text-burgundy-700 hover:bg-burgundy-50 transition-colors"
+                title="Optional Role Login (Phone + PIN)"
+                aria-label="Role Login"
+              >
+                <LogIn className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </aside>
@@ -184,14 +197,25 @@ export default function AppShell({ activeSection, onSelectSection, onOpenSetting
               >
                 <Settings className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={logout}
-                className="p-2 rounded-lg text-red-600 hover:bg-red-50"
-                aria-label="Logout"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+              {auth ? (
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="p-2 rounded-lg text-red-600 hover:bg-red-50"
+                  aria-label="Logout"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="p-2 rounded-lg text-burgundy-700 hover:bg-burgundy-50"
+                  aria-label="Role Login"
+                >
+                  <LogIn className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         </header>
